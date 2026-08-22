@@ -549,6 +549,14 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   const agentPtyRegistry = nodePty !== null
     ? new AgentPtyRegistry(terminalShell, resolved.shellArgs, nodePty)
     : null
+  // A terminal tab may stay detached indefinitely while its conversation is
+  // inactive. The host session lifecycle is therefore the authoritative
+  // backstop: once the conversation is disposed, none of its tabs can
+  // reconnect and every UI-owned PTY must be released.
+  const disposeSessionTerminals = ctx.on('session/disposed', (session) => {
+    const sessionId = (session as { id?: unknown }).id
+    if (typeof sessionId === 'string') ptyManager?.closeSession(sessionId)
+  })
 
   // ── User-facing "Side card" preferences ──────────────────────────────────
   // Register the namespace with the settings provider so the Settings page
@@ -861,6 +869,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   }), 'dsh-better-sidebar: agent-terminals push WebSocket')
 
   ctx.effect(() => () => {
+    disposeSessionTerminals()
     toolsDisposers?.()
     ptyManager?.disposeAll()
     agentPtyRegistry?.disposeAll()
