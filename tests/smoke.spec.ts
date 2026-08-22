@@ -44,6 +44,7 @@ interface FakeContext {
   inject: (deps: readonly string[], callback: (sctx: never) => void) => () => void
   /** Optional services (jobs/agents) are read lazily; absent → undefined. */
   get: (key: string) => undefined
+  on: (event: string, listener: (session: unknown, event: unknown) => void) => () => void
 }
 
 /**
@@ -101,6 +102,8 @@ describe('host plugin smoke', () => {
       inject: () => () => {},
       // No jobs/agents services: the jobs routes degrade to a 503.
       get: () => undefined,
+      // Session lifecycle registration is inert in these route-focused fakes.
+      on: () => () => {},
     }
     apply(ctx as never)
     expect(routes.map(route => route.path)).toEqual([
@@ -319,22 +322,40 @@ describe('host plugin smoke', () => {
     expect(manager.isParked('s2:nonexistent')).toBe(false)
   })
 
-  it('pty manager: reopening with a different cwd respawns in the new directory', async () => {
+  it('pty manager: disposing a conversation closes only its terminals', () => {
+    const manager = new PtyManager(defaultShell(), 3)
+    try {
+      const first = manager.open('s-disposed', 't1', process.cwd(), 80, 24)
+      const second = manager.open('s-disposed', 't2', process.cwd(), 80, 24)
+      const survivor = manager.open('s-live', 't1', process.cwd(), 80, 24)
+      manager.park(first.key)
+      manager.scheduleClose(second.key, 10_000)
+
+      manager.closeSession('s-disposed')
+
+      expect(manager.get(first.key)).toBeUndefined()
+      expect(manager.get(second.key)).toBeUndefined()
+      expect(manager.get(survivor.key)).toBe(survivor)
+      expect(manager.keysOf('s-disposed')).toEqual([])
+      expect(manager.keysOf('s-live')).toEqual([survivor.key])
+    } finally {
+      manager.disposeAll()
+    }
+  })
+
+  it('pty manager: reopening a live terminal preserves it when session cwd metadata changes', () => {
     const manager = new PtyManager(defaultShell(), 3)
     // A real second directory: os.tmpdir() exists on every platform ('/tmp'
     // does not exist on Windows).
     const other = tmpdir()
     try {
       const first = manager.open('s4', 't1', process.cwd(), 80, 24)
-      // The hydrate race: the first connect fell back to the process cwd,
-      // the reconnect carries the session's real cwd — the shell must move.
+      // Hydration or workspace metadata may report a different cwd later.
+      // The stable session/tab key still owns the running PTY: respawning here
+      // would terminate long-lived commands and discard interactive state.
       const second = manager.open('s4', 't1', other, 80, 24)
-      expect(second).not.toBe(first)
-      expect(second.cwd).toBe(other)
-      expect(manager.keysOf('s4')).toHaveLength(1)
-      // A same-cwd reconnect reattaches without respawning.
-      const third = manager.open('s4', 't1', other, 80, 24)
-      expect(third).toBe(second)
+      expect(second).toBe(first)
+      expect(second.cwd).toBe(process.cwd())
       expect(manager.keysOf('s4')).toHaveLength(1)
     } finally {
       manager.disposeAll()
@@ -504,6 +525,8 @@ describe('session cwd resolution over the API route', () => {
       inject: () => () => {},
       // No jobs/agents services in the smoke context: the routes degrade.
       get: (key: string) => key === 'sessionPersistence' ? overrides.sessionPersistence : undefined,
+      // Session lifecycle registration is inert in this route-focused fake.
+      on: () => () => {},
     }
     apply(ctx as never)
     return routes
@@ -869,6 +892,8 @@ describe('side card settings routes', () => {
       },
       // No jobs/agents services: the jobs routes degrade to a 503.
       get: () => undefined,
+      // Session lifecycle registration is inert in these route-focused fakes.
+      on: () => () => {},
     }
     apply(ctx as never)
     return routes.find(route => route.path === '/sidebar/api')!
@@ -1122,6 +1147,8 @@ describe('agent terminal tool gating', () => {
       },
       // No jobs/agents services: the jobs routes degrade to a 503.
       get: () => undefined,
+      // Session lifecycle registration is inert in these route-focused fakes.
+      on: () => () => {},
     }
     apply(ctx as never)
     // Default off: no tools are registered even though the settings service is mounted.

@@ -678,6 +678,14 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   // `/sidebar/ws/agent-opens` socket. Unlike the pty registry it has no
   // native dependencies — the tool works even in node-pty degraded mode.
   const agentOpenRegistry = new AgentOpenRegistry()
+  // A terminal tab may stay detached indefinitely while its conversation is
+  // inactive. The host session lifecycle is therefore the authoritative
+  // backstop: once the conversation is disposed, none of its tabs can
+  // reconnect and every UI-owned PTY must be released.
+  const disposeSessionTerminals = ctx.on('session/disposed', (session) => {
+    const sessionId = (session as { id?: unknown }).id
+    if (typeof sessionId === 'string') ptyManager?.closeSession(sessionId)
+  })
 
   // ── User-facing "Side card" preferences ──────────────────────────────────
   // Register the namespace with the settings provider so the Settings page
@@ -1037,6 +1045,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   }), 'dsh-better-sidebar: agent-opens push WebSocket')
 
   ctx.effect(() => () => {
+    disposeSessionTerminals()
     toolsDisposers?.()
     openToolsDisposers?.()
     ptyManager?.disposeAll()
