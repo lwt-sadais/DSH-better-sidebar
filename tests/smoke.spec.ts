@@ -13,7 +13,7 @@ import { apply, mediaTypeForPath } from '../src/index.ts'
 import { encodeHtmlUrl } from '../src/html-route.ts'
 import * as git from '../src/git.ts'
 import { listDirectory } from '../src/fs-tree.ts'
-import { defaultShell, PtyManager, type SidebarPty } from '../src/pty-manager.ts'
+import { defaultShell, PtyManager, terminalSpawnEnv, type SidebarPty } from '../src/pty-manager.ts'
 import type { SidebarWebRoute, SidebarWebUpgradeRoute } from '../src/context-types.ts'
 
 /** Symlink creation may require elevated privileges on Windows. */
@@ -359,6 +359,61 @@ describe('host plugin smoke', () => {
       expect(manager.keysOf('s4')).toHaveLength(1)
     } finally {
       manager.disposeAll()
+    }
+  })
+
+  it('upgrades only missing or legacy POSIX character locales to UTF-8', () => {
+    expect(terminalSpawnEnv({ LANG: '', LC_CTYPE: 'C' }, 'darwin')).toMatchObject({
+      LANG: 'en_US.UTF-8',
+      LC_CTYPE: 'en_US.UTF-8',
+    })
+    expect(terminalSpawnEnv({ LANG: 'zh_CN.UTF-8', LC_CTYPE: 'zh_CN.UTF-8' }, 'darwin')).toMatchObject({
+      LANG: 'zh_CN.UTF-8',
+      LC_CTYPE: 'zh_CN.UTF-8',
+    })
+    expect(terminalSpawnEnv({ LANG: 'C', LC_ALL: 'POSIX' }, 'linux')).toMatchObject({
+      LANG: 'C.UTF-8',
+      LC_CTYPE: 'C.UTF-8',
+      LC_ALL: 'C.UTF-8',
+    })
+    expect(terminalSpawnEnv({ LANG: '', LC_CTYPE: 'C' }, 'win32')).toEqual({ LANG: '', LC_CTYPE: 'C' })
+  })
+
+  it.skipIf(process.platform === 'win32')('renders Chinese text correctly when the desktop host starts in C locale', async () => {
+    const previous = {
+      LANG: process.env.LANG,
+      LC_CTYPE: process.env.LC_CTYPE,
+      LC_ALL: process.env.LC_ALL,
+    }
+    let handle: SidebarPty | undefined
+    try {
+      process.env.LANG = ''
+      process.env.LC_CTYPE = 'C'
+      delete process.env.LC_ALL
+      const manager = new PtyManager('/bin/bash', 1, ['--noprofile', '--norc'])
+      try {
+        handle = manager.open('s-utf8', 't1', process.cwd(), 80, 24)
+        handle.pty.write("printf '中文终端正常\\n'\r")
+        const deadline = Date.now() + 5000
+        while (!handle.transcript.includes('中文终端正常') && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
+        expect(handle.transcript).toContain('中文终端正常')
+        expect(handle.transcript).not.toContain('\uFFFD')
+      } finally {
+        manager.disposeAll()
+      }
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+      if (handle !== undefined) {
+        const deadline = Date.now() + 2000
+        while (!handle.exited && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
+      }
     }
   })
 
