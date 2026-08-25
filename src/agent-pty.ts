@@ -13,7 +13,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { IPty } from 'node-pty'
-import { ensureSpawnHelper, shellSpawnArgs } from './pty-manager.ts'
+import { ensureSpawnHelper, shellSpawnArgs, terminalSpawnEnv } from './pty-manager.ts'
 import { loadRequiredNodePty, type NodePtyModule } from './pty-deps.ts'
 import { SidebarError } from './wire.ts'
 
@@ -224,7 +224,7 @@ export class AgentPtyRegistry {
       cols: dims.cols,
       rows: dims.rows,
       cwd,
-      env: { ...process.env },
+      env: terminalSpawnEnv(),
     })
     const handle: AgentTerminalHandle = {
       uuid,

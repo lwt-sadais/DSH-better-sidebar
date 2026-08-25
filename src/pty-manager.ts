@@ -17,6 +17,32 @@ import { SidebarError } from './wire.ts'
 /** Per-terminal transcript bound (bytes kept for replay). */
 const TRANSCRIPT_LIMIT = 1 << 20
 
+/** Return whether a locale value leaves the shell in the legacy single-byte character mode. */
+function needsUtf8Locale(value: string | undefined): boolean {
+  const normalized = value?.trim().toUpperCase()
+  return normalized === undefined || normalized === '' || normalized === 'C' || normalized === 'POSIX'
+}
+
+/**
+ * Build the environment inherited by a sidebar PTY. Desktop launchers can
+ * start DSH with an empty/C locale, which makes readline/zsh count each UTF-8
+ * byte as a cell and corrupts Chinese input and redraws. Preserve every
+ * explicit UTF-8 or regional locale, but upgrade missing legacy character
+ * locales on POSIX; Windows shells manage their encoding independently.
+ */
+export function terminalSpawnEnv(
+  source: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const env = { ...source }
+  if (platform === 'win32') return env
+  const utf8Locale = platform === 'linux' ? 'C.UTF-8' : 'en_US.UTF-8'
+  if (needsUtf8Locale(env.LANG)) env.LANG = utf8Locale
+  if (needsUtf8Locale(env.LC_CTYPE)) env.LC_CTYPE = utf8Locale
+  if (env.LC_ALL !== undefined && needsUtf8Locale(env.LC_ALL)) env.LC_ALL = utf8Locale
+  return env
+}
+
 /**
  * Restore the executable bit pnpm strips from node-pty's prebuilt
  * spawn-helper (the macOS helper that forks and sets up the pty). Without it
@@ -156,7 +182,7 @@ export class PtyManager {
         cols: Math.max(2, Math.floor(cols)),
         rows: Math.max(2, Math.floor(rows)),
         cwd,
-        env: { ...process.env },
+        env: terminalSpawnEnv(),
       }),
       transcript: '',
       exited: false,
