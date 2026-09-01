@@ -139,6 +139,8 @@ describe('host plugin smoke', () => {
       },
       inject: () => () => {},
       get: () => undefined,
+      // Session lifecycle registration is inert in this route-focused fake.
+      on: () => () => {},
     }
     try {
       apply(ctx as never)
@@ -1260,6 +1262,8 @@ describe('agent sidebar-open tool gating', () => {
         return () => {}
       },
       get: () => undefined,
+      // Session lifecycle registration is inert in this tool-gating fake.
+      on: () => () => {},
     }
     apply(ctx as never)
     // Default off: no open tool is registered even though the settings service is mounted.

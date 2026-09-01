@@ -78,6 +78,8 @@ function mount(initialTrustedHosts: readonly string[] = []): {
     },
     inject: () => () => {},
     get: () => undefined,
+    // Session lifecycle registration is inert in this route-focused fake.
+    on: () => () => {},
   }
   apply(ctx as never)
   const api = routes.find(route => route.path === '/sidebar/api')?.handler
