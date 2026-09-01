@@ -141,7 +141,9 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
-lib/
+# Distribution artifacts are committed so fixed Git installs do not need the withdrawn alpha.1 toolchain.
+!lib/
+!lib/**
 
 # plugin-registry install staging (assembled by scripts/package-registry.mjs)
 registry/
