@@ -19,6 +19,7 @@ import clsx from 'clsx'
 import { EditorState } from '@codemirror/state'
 import { EditorView as CodeMirrorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { search, searchKeymap } from '@codemirror/search'
 import { IconCheckOutline16, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import { markdownTextProps } from './markdown-labels.tsx'
 import { api, htmlUrl } from './api.ts'
@@ -132,6 +133,10 @@ export function TextEditor(props: FileViewerProps) {
         CodeMirrorView.lineWrapping,
         lineNumbers(),
         history(),
+        // The Ctrl/Cmd+F search panel (searchKeymap below) docks at the
+        // editor's top edge like VSCode; find/replace, regex, case and
+        // whole-word matching come from the extension itself.
+        search({ top: true }),
         EditorState.tabSize.of(2),
         CodeMirrorView.contentAttributes.of({ spellcheck: 'false' }),
         cmSurfaceTheme,
@@ -149,6 +154,9 @@ export function TextEditor(props: FileViewerProps) {
             preventDefault: true,
             run: () => { save(); return true },
           },
+          // searchKeymap precedes defaultKeymap so its bindings (Mod-f …)
+          // reach the search panel before plain editing commands.
+          ...searchKeymap,
           ...defaultKeymap,
           ...historyKeymap,
         ]),
